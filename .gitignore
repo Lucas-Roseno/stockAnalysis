@@ -1,0 +1,22 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# dados brutos da B3 (grandes; baixados por script)
+data/raw/*
+!data/raw/.gitkeep
+data/raw_sintetico/
+data/processed/*
+!data/processed/.gitkeep
+
+# artefatos pesados
+results/models/
+results/*.csv.gz
+
+# arquivos auxiliares do LaTeX
+reports/*.aux
+reports/*.log
+reports/*.out
+reports/build.log

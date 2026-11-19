@@ -1,0 +1,590 @@
+% Relatório técnico — Trabalho 2 de Inteligência Artificial (CEFET-MG Divinópolis, 2026/2)
+% Compilar a partir da pasta reports/:  pdflatex relatorio.tex  (duas vezes, para as referências cruzadas)
+% Em uma instalação com o pacote de idioma português (ex.: Overleaf), troque o bloco "IDIOMA" abaixo por
+%   \usepackage[brazil]{babel}
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+
+% ---- IDIOMA (sem padrões de hifenização em português nesta instalação) ----
+\hyphenpenalty=10000
+\exhyphenpenalty=10000
+\emergencystretch=3em
+\renewcommand{\figurename}{Figura}
+\renewcommand{\tablename}{Tabela}
+\renewcommand{\refname}{Referências}
+\renewcommand{\contentsname}{Sumário}
+\renewcommand{\appendixname}{Apêndice}
+% ----------------------------------------------------------------------------
+
+\graphicspath{{../results/figures/}}
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=1pt,topsep=3pt}
+\newcommand{\preencher}[1]{\textcolor{red}{[#1]}}
+
+\title{\textbf{Previsão de direção de ações da B3 com classificadores e\\
+ensembles, e clustering de ações com AG, PSO e CLONALG}\\[4pt]
+\large Trabalho 2 --- Aprendizado de Máquina e Computação Natural}
+\author{Deivy Rossi Teixeira de Melo \and Lucas Roseno Medeiros Araújo\\[4pt]
+\small Inteligência Artificial --- Engenharia de Computação --- CEFET-MG Campus Divinópolis --- 2026/2\\
+\small Prof.\ Tiago Alves de Oliveira}
+\date{\small Repositório: \url{https://github.com/Lucas-Roseno/sotckAnalysis} (tag \texttt{v1.0-submissao}) \quad --- \quad Dezembro de 2026}
+
+\begin{document}
+\maketitle
+
+% =====================================================================================
+\section{Introdução}
+
+Este trabalho tem duas partes que usam os mesmos dados: o histórico oficial de cotações da B3
+(arquivos \textsc{cotahist}).
+Na \textbf{Parte~1}, tratamos a previsão de preço como uma tarefa de \emph{classificação}: dado o
+histórico até o dia $t$, a ação fechará mais alta daqui a cinco pregões? Comparamos Árvore de
+Decisão, KNN, SVM, Random Forest e AdaBoost sob um protocolo temporal comum e sem vazamento.
+Na \textbf{Parte~2}, resolvemos o problema \textbf{38 da lista oficial, ``Clustering guiado por AG:
+representar atribuição de clusters e otimizar métricas''}: agrupar ações por perfil de risco e
+retorno minimizando a dispersão intracluster. Para isso implementamos do zero um Algoritmo Genético,
+um PSO contínuo e o CLONALG.
+
+O ponto central da Parte~1 é metodológico. Em mercados líquidos o sinal preditivo de curto prazo é
+fraco~\cite{fama1970}, então o valor do trabalho está em medir esse sinal sem enganar a si mesmo:
+validação temporal com \emph{purge}, uma referência trivial e intervalos de confiança que respeitam
+a dependência entre observações. Na Parte~2, os três métodos superam o k-means++ e se diferenciam
+principalmente em robustez entre execuções.
+
+% =====================================================================================
+\section{Parte 1 --- Aprendizado supervisionado}
+
+\subsection{Origem da base e justificativa}
+
+A base são as \emph{Séries Históricas} da B3~\cite{b3layout}: um arquivo de texto de largura fixa
+por ano (registros de 245 posições), com abertura, máxima, mínima, fechamento, número de negócios,
+quantidade e volume de cada papel em cada pregão. O professor aprovou o uso desta base no lugar de
+uma base do UCI/Kaggle. Os anos de 2012 a 2022 vieram de uma cópia dos arquivos originais publicada
+no Kaggle sob licença CC0~\cite{kaggleb3}. Conferimos a integridade dos ZIPs, o cabeçalho oficial e o
+tamanho dos registros. Os anos de 2023 a 2026 foram baixados do site da B3: o 2023 da cópia do
+Kaggle terminava em 29/05/2023 e foi substituído. O período usado vai de 02/01/2013 a 11/11/2026
+(3\,440 pregões, sem lacunas).
+
+A escolha se justifica por ser um dado real, público, volumoso e com estrutura temporal. Isso obriga
+a enfrentar problemas que bases tabulares independentes escondem: vazamento temporal, mudança de
+regime e dependência entre observações.
+
+\subsection{Caracterização da tarefa}
+
+Mantivemos apenas registros de lote padrão no mercado à vista (ações ON, PN e units) e selecionamos as
+60 ações mais líquidas presentes em pelo menos 95\% dos pregões. A Parte~1 usa as 20 mais líquidas;
+as 60 alimentam a Parte~2. Cada linha do painel é um par (pregão $t$, ação $i$). O alvo binário é
+\[
+  y_{i,t} = \mathbb{1}\!\left[\log\left(P_{i,t+5}/P_{i,t}\right) > 0\right],
+\]
+em que $P$ é o fechamento ajustado. São 15 atributos numéricos, todos calculados com informação até
+$t$: log-retornos de 1, 5, 10 e 21 pregões; volatilidade de 5 e 21 pregões; RSI-14; distância às
+médias móveis de 10, 21 e 50; amplitude do dia; volume relativo à média de 21 pregões; retorno de 1 e
+5 pregões do ``mercado'' (média igualmente ponderada das 20 ações); e retorno da ação relativo ao
+mercado. Há ainda 2 atributos categóricos: o \emph{ticker} e o dia da semana. O painel final tem
+67\,641 linhas.
+
+\subsection{Análise exploratória}
+
+O notebook \texttt{notebooks/eda.ipynb} reúne a análise completa; aqui ficam os achados que guiaram
+a modelagem.
+\begin{itemize}
+  \item \textbf{Tipos e ausentes.} Todos os campos são numéricos, exceto os identificadores. Não há
+  ausentes depois das janelas de aquecimento (50 pregões). Nenhuma ação está presente em menos de
+  96,1\% dos pregões.
+  \item \textbf{Caudas pesadas e regimes} (Figura~\ref{fig:eda}a--b). A curtose em excesso média dos
+  retornos diários é cerca de 20 (para a normal, é 0). A volatilidade muda muito ao longo do tempo: os
+  picos são a COVID-19 (mar/2020) e o pregão de 26/10/2026, logo após o segundo turno da eleição
+  presidencial, o pior dia da amostra (média das 60 ações em $-24{,}7\%$, com o Ibovespa caindo
+  13,88\%).
+  \item \textbf{Classe-alvo} (Figura~\ref{fig:eda2}a). A base é balanceada no total (51,4\% de
+  ``alta''), mas a proporção varia de 44,5\% (2015) a 57,2\% (2017) conforme o regime do mercado. No
+  período de teste ela é de 52,9\%.
+  \item \textbf{Sinal fraco} (Figura~\ref{fig:eda2}b). Nenhum atributo tem $|\rho|$ de Spearman acima
+  de 0,04 com o retorno futuro. Os maiores valores positivos são de \emph{momento} (\texttt{ret\_10},
+  \texttt{dist\_sma\_21}, \texttt{ret\_21}) e os negativos são de volatilidade.
+  \item \textbf{Redundância e outliers.} RSI, retornos e distâncias às médias de janelas próximas
+  têm $\rho$ entre 0,87 e 0,93 entre si. De 1\% a 3\% das observações de volatilidade e amplitude
+  ficam a mais de 4 desvios robustos da mediana.
+\end{itemize}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{eda_retornos_volatilidade.png}
+  \caption{(a) Distribuição dos log-retornos diários das 60 ações em comparação com uma normal de
+  mesmo desvio. (b) Volatilidade anualizada do mercado (média das ações, janela de 21 pregões).}
+  \label{fig:eda}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{eda_alvo_atributos.png}
+  \caption{(a) Proporção de janelas de 5 pregões com alta, por ano. (b) Correlação de Spearman
+  entre cada atributo e o retorno dos 5 pregões seguintes (base completa da Parte~1).}
+  \label{fig:eda2}
+\end{figure}
+
+\subsection{Pré-processamento}
+
+\paragraph{Ajuste de eventos societários.} O \textsc{cotahist} não corrige preços por desdobramentos,
+grupamentos e bonificações. Tratamos como evento um salto de $|\log(P_t/P_{t-1})| > 0{,}40$ que já
+aparece \emph{na abertura} e se mantém no fechamento. Nesse caso, toda a série anterior é
+multiplicada por $\text{Abertura}_t/\text{Fechamento}_{t-1}$. A exigência sobre a abertura descarta
+movimentos reais de uma ação durante o pregão, como ELET3 (+49\% em 22/08/2017) e GOLL4 ($-36\%$ em
+12/03/2020). Além disso, quando mais de três empresas ``saltam'' no mesmo dia, o pregão é tratado
+como choque de mercado e não é ajustado. Foi o caso de 26/10/2026, quando oito empresas abriram
+perto de $-50\%$. Ao todo foram ajustados 35 eventos, conferidos manualmente; entre eles estão os
+desdobramentos de MGLU3, WEGE3 e BBAS3 e a bonificação de ITUB4.
+
+\paragraph{Transformações dentro do Pipeline.} Os atributos numéricos passam por imputação pela
+mediana e por \texttt{StandardScaler}; os categóricos, por \emph{one-hot} (categorias desconhecidas
+são ignoradas). Tudo fica num \texttt{ColumnTransformer} dentro de um \texttt{Pipeline} do scikit-learn~\cite{pedregosa2011},
+de modo que é ajustado apenas nos dados de treino de cada fold. Para KNN e SVM, o escalonador também entra na
+grade (com ou sem \texttt{StandardScaler}), o que permite medir seu efeito.
+
+\subsection{Protocolo de validação}
+
+\begin{itemize}
+  \item \textbf{Divisão temporal, não estratificada.} O treino vai de 15/03/2013 a 19/12/2024
+  (58\,341 linhas) e o teste de 02/01/2025 a 04/11/2026 (9\,200 linhas). Uma divisão aleatória ou
+  estratificada misturaria dias vizinhos entre treino e teste. Como o alvo de $t$ usa preços até
+  $t+5$, isso vazaria o futuro. Os 5 pregões imediatamente anteriores ao teste foram removidos do
+  treino (\emph{purge}).
+  \item \textbf{Validação cruzada temporal com intervalo.} Usamos um \texttt{PurgedTimeSeriesSplit}
+  próprio~\cite{lopezdeprado2018}: 5 folds de janela expansiva sobre as \emph{datas} (todas as ações
+  de um dia ficam sempre no mesmo fold), com intervalo de 5 pregões entre o fim do treino e a
+  validação, e 30\% iniciais apenas para treino.
+  \item \textbf{Seleção de hiperparâmetros.} \texttt{GridSearchCV} apenas no treino, escolhendo pelo
+  F1 macro médio. O teste foi usado uma única vez, com o modelo final reajustado em todo o treino.
+  Semente 42. No SVM, cada ajuste usa uma subamostra aleatória de 6\,000 linhas do treino do fold,
+  porque o custo do \texttt{libsvm} cresce de forma superlinear com o número de linhas. Isso é uma
+  limitação declarada: o SVM vê menos dados que os demais modelos.
+  \item \textbf{Referência.} Um classificador que sempre prevê a classe majoritária (``alta'') usa
+  exatamente o mesmo protocolo.
+\end{itemize}
+
+\subsection{Modelos e hiperparâmetros investigados}
+
+\begin{table}[h]
+\centering\small
+\caption{Grades de hiperparâmetros (validação cruzada temporal, 5 folds) e configuração escolhida.}
+\label{tab:grades}
+\begin{tabular}{@{}l >{\raggedright\arraybackslash}p{8.6cm} >{\raggedright\arraybackslash}p{3.6cm}@{}}
+\toprule
+Modelo & Grade investigada & Escolhido (F1 macro na CV) \\
+\midrule
+Árvore & \texttt{max\_depth}$\in\{3,5,8,\infty\}$, critério $\in\{$gini, entropia$\}$, \texttt{min\_samples\_leaf}$\in\{1,100\}$ & $\infty$, gini, 1 \\
+KNN & $k\in\{5,15,51,151\}$ $\times$ com/sem padronização & $k=51$, sem padronização \\
+SVM & kernel $\in\{$linear, RBF$\}$ $\times$ $C\in\{0{,}1;\,1\}$ $\times$ com/sem padronização & RBF, $C=1$, padronizado \\
+Random Forest & árvores $\in\{100,300\}$ $\times$ \texttt{max\_depth}$\in\{5,10,\infty\}$, \texttt{min\_samples\_leaf}$=50$ & 300, $\infty$ \\
+AdaBoost & estimadores $\in\{50,200\}$ $\times$ taxa $\in\{0{,}1;\,0{,}5;\,1{,}0\}$ (tocos de decisão) & 200, taxa 1,0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A \textbf{Random Forest}~\cite{breiman2001} treina cada árvore em uma amostra \emph{bootstrap} do
+treino (\emph{bagging}) e sorteia um subconjunto de atributos ($\sqrt{p}$) em cada divisão. Essas
+duas fontes de aleatoriedade descorrelacionam as árvores, e a votação reduz a variância sem aumentar
+muito o viés. O \textbf{AdaBoost}~\cite{freund1997} treina tocos de decisão em sequência. A cada
+rodada, aumenta o peso dos exemplos classificados errado, para que o próximo toco se concentre
+neles. Cada toco vota com peso proporcional a $\log\frac{1-\varepsilon}{\varepsilon}$, em que
+$\varepsilon$ é seu erro ponderado, multiplicado pela taxa de aprendizado.
+
+\subsection{Resultados}
+
+\begin{table}[t]
+\centering\small
+\caption{Métricas na validação cruzada temporal (média $\pm$ desvio-padrão dos 5 folds) e no
+conjunto de teste (jan/2025--nov/2026, fora da amostra). Precisão, revocação e F1 são médias macro.}
+\label{tab:p1}
+\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}l ccc ccccc@{}}
+\toprule
+& \multicolumn{3}{c}{Validação cruzada (treino)} & \multicolumn{5}{c}{Teste} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-9}
+Modelo & Acurácia & F1 macro & ROC-AUC & Acurácia & Precisão & Revocação & F1 & ROC-AUC \\
+\midrule
+Classe majoritária & $.502\pm.034$ & $.334\pm.015$ & $.500$ & .529 & .264 & .500 & .346 & .500 \\
+Árvore de Decisão & $.506\pm.009$ & $.505\pm.009$ & $.505\pm.009$ & .505 & .505 & .505 & .505 & .505 \\
+KNN & $.513\pm.005$ & $.509\pm.007$ & $.510\pm.008$ & .504 & .500 & .500 & .499 & .497 \\
+SVM & $.507\pm.015$ & $.498\pm.017$ & $.508\pm.021$ & .500 & .496 & .496 & .495 & .499 \\
+Random Forest & $.513\pm.013$ & $.506\pm.017$ & $.515\pm.019$ & .518 & .515 & .515 & \textbf{.514} & \textbf{.521} \\
+AdaBoost & $.502\pm.007$ & $.499\pm.009$ & $.508\pm.015$ & \textbf{.529} & .518 & .512 & .470 & .517 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{Intervalos de confiança de 95\% no teste, por \emph{bootstrap} em blocos de 10 pregões
+consecutivos (1\,000 reamostragens; cada bloco leva todas as ações dos seus dias). ``Excesso de
+retorno'': retorno médio em 5 pregões quando o modelo prevê alta, menos o retorno médio de todas as
+linhas, em pontos percentuais.}
+\label{tab:boot}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Modelo & F1 macro & Acurácia & $P(\text{acurácia} > \text{referência})$ & Excesso de retorno (p.p.) \\
+\midrule
+Classe majoritária & 0,324 -- 0,366 & 0,478 -- 0,577 & --- & 0 \\
+Árvore de Decisão & 0,492 -- 0,517 & 0,493 -- 0,517 & 0,21 & $+0{,}048$ -- $+0{,}307$ \\
+KNN & 0,487 -- 0,511 & 0,491 -- 0,516 & 0,17 & $-0{,}143$ -- $+0{,}115$ \\
+SVM & 0,478 -- 0,512 & 0,482 -- 0,518 & 0,15 & $-0{,}363$ -- $+0{,}078$ \\
+Random Forest & 0,493 -- 0,533 & 0,499 -- 0,537 & 0,37 & $-0{,}156$ -- $+0{,}324$ \\
+AdaBoost & 0,441 -- 0,499 & 0,494 -- 0,563 & 0,53 & $-0{,}078$ -- $+0{,}234$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A Tabela~\ref{tab:p1} mostra que todos os modelos ficam perto de 0,50 em F1 macro, tanto na
+validação cruzada quanto no teste. A diferença entre as duas medidas é pequena, o que indica que o
+protocolo não tem vazamento: com vazamento, a validação cruzada pareceria muito melhor que o teste.
+A Tabela~\ref{tab:boot} quantifica a incerteza. Como as linhas de um mesmo dia são correlacionadas
+(correlação média de 0,39 entre as ações) e os alvos de 5 pregões se sobrepõem, a amostra efetiva é
+muito menor que 9\,200. Por isso usamos \emph{bootstrap} em blocos~\cite{kunsch1989}. Nenhum modelo
+supera a referência em acurácia com segurança: a probabilidade de ficar acima dela vai de 0,15 a
+0,53.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{p1_matrizes_confusao.png}
+  \caption{Matrizes de confusão no teste. O AdaBoost prevê ``alta'' em 80\% dos casos.}
+  \label{fig:cm}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{p1_knn_svm_escalonamento.png}
+  \caption{Efeito dos hiperparâmetros e do escalonamento no F1 macro da validação cruzada
+  (barras de erro: desvio-padrão entre os 5 folds).}
+  \label{fig:knnsvm}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{p1_arvore_rf_adaboost.png}
+  \caption{F1 macro na validação cruzada: profundidade da árvore (com \texttt{min\_samples\_leaf}=100),
+  profundidade e número de árvores da Random Forest, e taxa de aprendizado do AdaBoost.}
+  \label{fig:ens}
+\end{figure}
+
+\paragraph{Interpretação da árvore.} Uma árvore rasa (profundidade 3), ajustada só para leitura das
+regras, divide primeiro por \texttt{dist\_sma\_21} (preço acima ou abaixo da média de 21 pregões em
+1\%) e depois pelo retorno do mercado em 5 pregões. A regra principal é de \emph{momento}: preço
+acima da média tende a ``alta'' e abaixo dela tende a ``queda''. Há uma exceção: depois de quedas
+fortes do mercado (log-retorno de 5 pregões $\le -0{,}17$, cerca de $-16\%$), a árvore prevê queda. Isso é coerente com a EDA, em que os
+atributos de momento têm as maiores correlações. Na Random Forest, os atributos mais importantes
+são justamente os de mercado (\texttt{mkt\_ret\_5}: 0,10; \texttt{mkt\_ret\_1}: 0,075) e de momento
+e tendência (de 0,06 a 0,07 cada).
+
+\subsection{Discussão}
+
+\textbf{(a) Melhor modelo e métrica.} Pelo critério de seleção (F1 macro na validação cruzada), o
+melhor é o KNN (0,509). No teste, o melhor em F1 macro e ROC-AUC é a Random Forest (0,514 e 0,521).
+O AdaBoost tem a maior acurácia de teste (0,529), mas ela é igual à da referência ``sempre alta'' e
+vem de prever ``alta'' em 80\% dos casos (Figura~\ref{fig:cm}). Seu F1 macro é o pior entre os
+modelos (0,470). É um exemplo concreto de como a acurácia isolada engana mesmo com classes quase
+balanceadas: basta o modelo seguir a classe que predomina no período. Ainda assim, os intervalos da
+Tabela~\ref{tab:boot} se sobrepõem, então não há um vencedor estatisticamente claro.
+
+\textbf{(b) Ensembles versus árvore individual.} A Random Forest superou a árvore no teste em F1
+macro (0,514 contra 0,505) e em ROC-AUC (0,521 contra 0,505), e na validação cruzada foi melhor em
+ROC-AUC. O \emph{bagging} ajuda aqui porque a melhor árvore individual é profunda (sem limite de
+profundidade, folhas de 1 exemplo), ou seja, de alta variância. Na Random Forest, árvores profundas
+com \texttt{min\_samples\_leaf}=50 foram as melhores, e passar de 100 para 300 árvores quase não
+mudou o resultado (Figura~\ref{fig:ens}). O AdaBoost não superou a árvore em F1. Com taxa 0,1, o F1
+macro na validação cruzada cai para cerca de 0,43, com desvio de 0,08: em vários folds o modelo
+colapsa para uma classe só. Ensembles, portanto, não são automaticamente superiores; com sinal tão
+fraco, o \emph{boosting} tende a ajustar o ruído ou a tendência do período.
+
+\textbf{(c) Efeito do pré-processamento em KNN e SVM.} No SVM com kernel RBF, padronizar foi decisivo
+com $C=0{,}1$ (F1 0,474 contra 0,414) e reduziu a instabilidade entre folds (desvio de 0,017 contra
+0,041 com $C=1$). Sem padronização, atributos de escala maior, como o RSI (0 a 100), dominam a
+distância do kernel. No KNN, o efeito foi pequeno e até ligeiramente favorável à versão sem
+padronização (0,509 contra 0,504 com $k=51$). Sem padronizar, a distância passa a ser dominada pelo
+RSI, que por acaso é um atributo de momento; isso funciona como uma seleção implícita de atributos,
+e não como uma vantagem geral. Valores maiores de $k$ (51, 151) foram melhores que 5 ou 15, como se
+espera quando há muito ruído.
+
+\textbf{(d) Limitações.} (i) \emph{Viés de sobrevivência}: só entram ações negociadas em quase todo o
+período. (ii) Dividendos e bonificações pequenas não são ajustados, e o limiar de eventos é
+heurístico. (iii) O teste cobre um único regime de 23 meses, que inclui um choque político extremo.
+(iv) O SVM foi treinado em subamostras. (v) Não incluímos custos de transação: mesmo o excesso de
+retorno positivo da árvore ($+0{,}05$ a $+0{,}31$ p.p.\ em 5 dias) provavelmente seria consumido por
+corretagem e \emph{spread}, e é o único entre cinco comparações, o que pede cautela com comparações
+múltiplas.
+
+% =====================================================================================
+\section{Parte 2 --- Problema 38: clustering guiado por metaheurísticas}
+
+\subsection{Identificação e instâncias}
+
+O problema é o \textbf{38. Clustering guiado por AG: representar atribuição de clusters e otimizar
+métricas}. Seu objetivo é minimizar a dispersão intracluster, com representação por centroides reais
+ou rótulos. Escolhemos centroides reais, o que permite usar o PSO contínuo sugerido na lista.
+Definimos três instâncias antes dos experimentos:
+\begin{itemize}
+  \item \texttt{blobs\_k3} (\textbf{controlada}): 150 pontos em $\mathbb{R}^2$, em três nuvens gaussianas
+  de desvio 0,7 centradas em $(0,0)$, $(5,5)$ e $(0,6)$, com semente 2026. A partição correta é
+  conhecida.
+  \item \texttt{b3\_k4} e \texttt{b3\_k6}: as 60 ações mais líquidas, cada uma descrita por 6 atributos
+  calculados de 2018 a 2024 (o mesmo período do treino da Parte~1): retorno anualizado, volatilidade
+  anualizada, beta e correlação com o mercado, máximo \emph{drawdown} e log do volume médio. Os
+  atributos são padronizados ($z$-score). Usamos $k=4$ e $k=6$.
+\end{itemize}
+
+\subsection{Formulação matemática}
+
+Seja $X=\{x_1,\dots,x_n\}\subset\mathbb{R}^d$ e $k$ o número de grupos.
+\begin{itemize}
+  \item \textbf{Variáveis de decisão e domínio:} centroides $c_1,\dots,c_k\in\mathbb{R}^d$, restritos
+  à caixa $\min_i x_{ia}\le c_{ja}\le\max_i x_{ia}$ para cada atributo $a$.
+  \item \textbf{Representação comum:} $\mathbf{z}=(c_1,\dots,c_k)\in\mathbb{R}^{kd}$. A
+  \emph{decodificação} faz a projeção na caixa e atribui cada objeto ao centroide mais próximo:
+  $g(i)=\arg\min_j\|x_i-c_j\|^2$.
+  \item \textbf{Função objetivo (minimizar):}
+  $\displaystyle f(\mathbf{z}) = \mathrm{SSE} = \sum_{i=1}^{n}\|x_i - c_{g(i)}\|^2.$
+  \item \textbf{Restrição:} todo grupo tem pelo menos um objeto, isto é,
+  $|\{i: g(i)=j\}|\ge 1$ para todo $j$. Uma solução com grupo vazio é inviável.
+  \item \textbf{Reparo:} enquanto houver um grupo vazio $j$, o centroide $c_j$ é movido para o objeto
+  mais distante do próprio centroide, entre os grupos com mais de um objeto. Isso restaura a
+  viabilidade e não aumenta o SSE, porque esse objeto passa a ter distância zero. Os três métodos
+  usam o mesmo reparo e só avaliam soluções reparadas. Por isso a taxa de viabilidade é 100\% por
+  construção; o avaliador continua informando viabilidade e número de grupos vazios.
+  \item \textbf{Parada:} um orçamento fixo de \textbf{10\,000 avaliações} de $f$ por execução, igual
+  para todos os métodos. Contam as avaliações da inicialização, dos filhos, das partículas, dos clones
+  e dos anticorpos novos.
+\end{itemize}
+A interface segue o Apêndice~B do enunciado: \texttt{decode}, \texttt{evaluate} (que retorna SSE,
+viabilidade, número de grupos vazios e rótulos) e \texttt{repair}. Os testes automatizados
+(\texttt{tests/test\_problem.py}, 11 testes) verificam: SSE de uma solução conhecida calculado à
+mão; uma solução inválida (centroides coincidentes, com um grupo vazio); que o reparo gera solução
+viável sem piorar o SSE; os limites da decodificação; a contagem exata do orçamento; a
+reprodutibilidade por semente; e que o AG recupera os três grupos da instância controlada.
+
+\paragraph{Simetria de rótulos.} O SSE não muda se os centroides forem permutados. Sem tratamento,
+recombinar o centroide $j$ de uma solução com o centroide $j$ de outra pode misturar grupos
+diferentes. No AG e no PSO, \emph{alinhamos} os centroides antes de recombinar ou mover, usando o
+algoritmo húngaro~\cite{kuhn1955} (\texttt{scipy.optimize.linear\_sum\_assignment}, usado só como
+suporte matemático).
+
+\subsection{Algoritmos}
+
+\paragraph{Algoritmo Genético} (\texttt{genetic.py}), baseado em~\cite{maulik2000}. População de
+50 indivíduos, inicializados com $k$ objetos distintos sorteados como centroides. Seleção por torneio
+de tamanho 3, uma pressão seletiva moderada. Cruzamento com probabilidade $p_c=0{,}9$: alinha os pais
+e, para cada centroide, mistura os dois com um fator $\lambda\sim U(0,1)$ (cruzamento aritmético por
+centroide), o que preserva a unidade ``centroide''. Mutação gaussiana por gene com $p_m=1/(kd)$ e
+desvio de $0{,}05\times$ a amplitude do atributo, mais um operador específico do domínio: com
+probabilidade 0,1, um centroide salta para um objeto aleatório, o que ajuda a reposicionar grupos mal
+colocados. Substituição geracional com elitismo de 2.
+
+\paragraph{PSO contínuo} (\texttt{swarm.py}), baseado em~\cite{kennedy1995,shi1998,vandermerwe2003}.
+A representação já é contínua, então o PSO clássico se aplica sem discretização. Enxame de 30
+partículas; a posição é $\mathbf{z}$ e a velocidade tem a mesma dimensão. A atualização é
+$v\leftarrow wv + c_1r_1(p_i-z)+c_2r_2(g-z)$, com $c_1=c_2=1{,}5$ e inércia decrescendo
+linearmente de 0,9 a 0,4 conforme o orçamento é consumido, para explorar no início e refinar no fim.
+A velocidade é limitada a $0{,}2\times$ a amplitude do atributo. A posição é projetada na caixa, e a
+componente da velocidade que empurrava para fora é zerada. Antes de cada atualização, a partícula,
+sua velocidade e seu \emph{pbest} são reordenados para casar com o \emph{gbest}. Depois do
+movimento, a solução é reparada.
+
+\paragraph{CLONALG} (\texttt{immune.py}), baseado em~\cite{decastro2002}. População de 20 anticorpos.
+A afinidade é uma transformação monotônica do custo,
+$a_i=(\mathrm{SSE}_{\max}-\mathrm{SSE}_i)/(\mathrm{SSE}_{\max}-\mathrm{SSE}_{\min})\in[0,1]$, mas os
+resultados são sempre reportados em SSE. Os 10 melhores anticorpos são clonados: o de posição $r$
+gera $\mathrm{round}(\beta N/r)$ clones, com $\beta=1$. A hipermutação é inversamente proporcional à
+afinidade, com taxa $\alpha=e^{-3a_i}$. Ela soma ruído gaussiano com desvio de
+$\alpha\times0{,}1\times$ a amplitude e, com probabilidade $\alpha$, \emph{reatribui} um centroide a
+um objeto aleatório (as duas operações sugeridas na lista). Os clones são reparados antes de serem
+avaliados. O melhor clone substitui o anticorpo original se for melhor, e a cada geração os 2 piores
+anticorpos são trocados por novos (edição de receptores), para manter a diversidade.
+
+\paragraph{Métodos de referência.} (i) Busca aleatória: soluções viáveis aleatórias com o mesmo orçamento.
+(ii) k-means++ (algoritmo de Lloyd~\cite{lloyd1982} com inicialização k-means++~\cite{arthur2007},
+implementado em NumPy), com 50 reinícios. Serve como ``melhor resultado conhecido'' aproximado; não
+é usado por nenhum dos três métodos.
+
+% =====================================================================================
+\section{Experimentos da Parte 2}
+
+\paragraph{Ambiente e protocolo.} Linux x86\_64, Intel Xeon a 2,1\,GHz com 2 vCPUs, 7\,GB de RAM e
+Python 3.13. Os mesmos parâmetros foram usados em todas as instâncias, sem ajuste por instância. Cada
+método foi executado 10 vezes por instância, com sementes 101 a 110, e o orçamento foi de 10\,000
+avaliações por execução. As configurações completas estão em
+\texttt{results/tables/p2\_configuracao.json}.
+
+\begin{table}[t]
+\centering\small
+\caption{SSE final em 10 execuções por método e instância (menor é melhor). Todas as execuções
+terminaram viáveis e usaram exatamente 10\,000 avaliações. ``$\le$ k-means'': execuções que atingiram
+ou superaram o k-means++ com 50 reinícios.}
+\label{tab:p2}
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{@{}llrrrrrcc@{}}
+\toprule
+Instância (k-means++) & Método & Melhor & Média & Desvio & Mediana & IQR & $\le$ k-means & Tempo (s) \\
+\midrule
+\multirow{4}{*}{\shortstack[l]{\texttt{blobs\_k3}\\(162,863)}}
+ & AG        & 162,863 & 162,864 & 0,000 & 162,864 & 0,000 & 3/10 & 0,97 \\
+ & PSO       & \textbf{162,863} & \textbf{162,863} & 0,000 & 162,863 & 0,000 & \textbf{10/10} & 0,71 \\
+ & CLONALG   & 162,868 & 162,881 & 0,008 & 162,881 & 0,013 & 0/10 & \textbf{0,41} \\
+ & Aleatória & 165,470 & 166,357 & 0,774 & 166,264 & 0,873 & 0/10 & 0,45 \\
+\midrule
+\multirow{4}{*}{\shortstack[l]{\texttt{b3\_k4}\\(160,288)}}
+ & AG        & 158,768 & 164,678 & 3,113 & 165,861 & 0,618 & 2/10 & 0,93 \\
+ & PSO       & \textbf{158,006} & 163,022 & 4,358 & 165,758 & 8,295 & 4/10 & 0,68 \\
+ & CLONALG   & 158,174 & \textbf{159,794} & 2,389 & \textbf{158,777} & 1,387 & \textbf{8/10} & \textbf{0,40} \\
+ & Aleatória & 190,955 & 194,340 & 2,072 & 194,511 & 2,964 & 0/10 & 0,44 \\
+\midrule
+\multirow{4}{*}{\shortstack[l]{\texttt{b3\_k6}\\(118,078)}}
+ & AG        & \textbf{116,888} & \textbf{118,381} & 1,360 & \textbf{118,102} & 2,053 & \textbf{5/10} & 0,98 \\
+ & PSO       & 116,912 & 119,224 & 1,485 & 119,861 & 2,286 & 2/10 & 0,75 \\
+ & CLONALG   & 117,175 & 118,681 & 1,271 & 118,478 & 1,535 & 4/10 & \textbf{0,40} \\
+ & Aleatória & 145,696 & 151,662 & 3,405 & 153,060 & 5,525 & 0/10 & 0,44 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{p2_b3_k4_convergencia_boxplot.png}\\[2pt]
+  \includegraphics[width=\linewidth]{p2_b3_k6_convergencia_boxplot.png}
+  \caption{Instâncias da B3. À esquerda, convergência: melhor SSE em função do número de avaliações
+  (mediana e faixa interquartil das 10 execuções; eixo $x$ em escala log). À direita, SSE final por
+  execução. A linha tracejada é o k-means++ com 50 reinícios.}
+  \label{fig:conv}
+\end{figure}
+
+\paragraph{Qualidade.} Na instância controlada, os três métodos chegam a menos de 0,02\% do SSE do k-means++, e PSO e AG
+atingem exatamente esse valor. O teste automatizado confirma que o AG recupera as três nuvens. Nas
+instâncias da B3, os três encontram soluções \emph{melhores} que o k-means++ com 50 reinícios: em
+\texttt{b3\_k4}, 158,0 contra 160,3. Isso é possível porque o k-means só converge para mínimos
+locais. A busca aleatória com o mesmo orçamento fica, em média, de 21\% a 28\% acima do k-means++, muito
+longe dos três métodos, o que mostra que os operadores fazem diferença.
+
+\paragraph{Robustez e variabilidade.} Este é o principal diferencial. Em \texttt{b3\_k4}, o CLONALG
+atinge ou supera o k-means++ em 8 de 10 execuções, com a menor mediana e o menor IQR. O AG e o PSO
+ficam presos com frequência num ótimo local em torno de 165,8; no PSO a distribuição é bimodal (IQR
+de 8,3), um sinal de convergência prematura do enxame. Em \texttt{b3\_k6}, o AG é ligeiramente melhor
+em média, mas as diferenças (menos de 1\%) estão dentro de um desvio-padrão. A Figura~\ref{fig:conv}
+mostra que o AG desce mais rápido no início, enquanto o CLONALG começa mais devagar, pela inicialização
+pequena e pela clonagem concentrada nos melhores, mas continua melhorando até o fim do orçamento.
+
+\paragraph{Viabilidade e custo.} Todas as execuções terminaram viáveis, porque o reparo é aplicado
+antes de cada avaliação. O custo por avaliação é igual para todos, então as diferenças de tempo vêm
+do overhead de cada método. O CLONALG é o mais rápido (0,4\,s); o AG e o PSO gastam mais com o
+alinhamento húngaro. O reparo não é contado como avaliação, mas é idêntico para os três métodos e
+seu custo aparece no tempo.
+
+\paragraph{Interpretação dos grupos.} A Figura~\ref{fig:clus} mostra a melhor solução de
+\texttt{b3\_k4}. Os grupos fazem sentido financeiro:
+\begin{itemize}
+  \item 17 ações líquidas de beta próximo de 1 (BBAS3, BBDC4, Petrobras, Vale);
+  \item 20 cíclicas de beta alto, como construtoras, siderúrgicas e varejo (beta médio de 1,24,
+  \emph{drawdown} médio de $-74\%$);
+  \item 20 defensivas de beta baixo, como elétricas, seguradoras e saneamento, além de WEGE3 e RADL3
+  (beta médio de 0,70);
+  \item 3 ações com colapso de preço (MGLU3, QUAL3, GFSA3), com \emph{drawdown} médio de $-98\%$.
+\end{itemize}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.72\linewidth]{p2_b3_k4_clusters.png}
+  \caption{Melhor agrupamento de \texttt{b3\_k4} projetado em volatilidade e retorno anualizados
+  (2 dos 6 atributos). Apenas as ações dos extremos estão rotuladas.}
+  \label{fig:clus}
+\end{figure}
+
+% =====================================================================================
+\section{Conclusão}
+
+Na Parte~1, o que funcionou foi o protocolo, não um modelo específico: o \emph{purge} e a validação
+cruzada temporal deixaram as métricas de validação e de teste coerentes, e o \emph{bootstrap} em
+blocos impediu que uma diferença de 1 ponto percentual fosse lida como vitória. A Random Forest teve
+o melhor F1 macro e o melhor ROC-AUC no teste, mas nenhum modelo superou com segurança a referência
+``sempre alta''. O AdaBoost mostrou na prática por que a acurácia isolada engana. O sinal disponível
+é de momento e é fraco. Como melhorias, sugerimos atributos de fora do próprio preço (juros, câmbio,
+fluxo estrangeiro), o alvo relativo ao mercado (que remove o efeito de regime), mais de uma janela de
+teste (\emph{walk-forward}) e a inclusão de custos de transação.
+
+Na Parte~2, a representação por centroides e o reparo comum deram uma formulação limpa e
+verificável. Tratar a simetria de rótulos foi essencial para o AG e o PSO. Os três métodos superaram
+o k-means++. O CLONALG foi o mais robusto e o mais barato; o AG convergiu mais rápido; o PSO sofreu
+com convergência prematura. Como melhorias, sugerimos um enxame com topologia local ou reinícios
+para o PSO, um refinamento local (um passo de Lloyd) como mutação, e a escolha de $k$ por um índice
+de validação, como silhueta ou Davies--Bouldin.
+
+\paragraph{Reprodução.} As seções ``Instalação'', ``Dados'', ``Parte~1'' e ``Parte~2'' do
+\texttt{README.md} trazem os comandos completos. Em resumo, a partir da raiz do repositório:
+\begin{verbatim}
+python -m src.data.build_dataset --inicio 2013 --fim 2026 --n-ativos 60
+python -m src.supervised.train_models && python -m src.supervised.evaluate
+python -m src.supervised.eda_figures
+python -m pytest tests && python -m src.optimization.experiment
+\end{verbatim}
+Todas as tabelas e figuras deste relatório são geradas por esses comandos em \texttt{results/}.
+
+% =====================================================================================
+\begin{thebibliography}{99}
+\small
+\bibitem{b3layout} B3 S.A. \emph{Séries Históricas --- Layout do arquivo de cotações históricas (COTAHIST)}. São Paulo: B3. Disponível em: \url{https://www.b3.com.br/pt_br/market-data-e-indices/servicos-de-dados/market-data/historico/mercado-a-vista/series-historicas/}.
+\bibitem{kaggleb3} G. One. \emph{B3 Stock Market Data: Unveiling Brazilian Trading} (2012--2023). Kaggle, licença CC0. \url{https://www.kaggle.com/datasets/gabrielluizone/b3-data-analyctis}.
+\bibitem{fama1970} E. F. Fama. Efficient capital markets: a review of theory and empirical work. \emph{The Journal of Finance}, 25(2):383--417, 1970.
+\bibitem{lopezdeprado2018} M. López de Prado. \emph{Advances in Financial Machine Learning}. Wiley, 2018.
+\bibitem{kunsch1989} H. R. Künsch. The jackknife and the bootstrap for general stationary observations. \emph{The Annals of Statistics}, 17(3):1217--1241, 1989.
+\bibitem{breiman2001} L. Breiman. Random forests. \emph{Machine Learning}, 45(1):5--32, 2001.
+\bibitem{freund1997} Y. Freund e R. E. Schapire. A decision-theoretic generalization of on-line learning and an application to boosting. \emph{Journal of Computer and System Sciences}, 55(1):119--139, 1997.
+\bibitem{pedregosa2011} F. Pedregosa et al. Scikit-learn: machine learning in Python. \emph{Journal of Machine Learning Research}, 12:2825--2830, 2011.
+\bibitem{maulik2000} U. Maulik e S. Bandyopadhyay. Genetic algorithm-based clustering technique. \emph{Pattern Recognition}, 33(9):1455--1465, 2000.
+\bibitem{kennedy1995} J. Kennedy e R. Eberhart. Particle swarm optimization. In \emph{Proc. IEEE International Conference on Neural Networks}, p. 1942--1948, 1995.
+\bibitem{shi1998} Y. Shi e R. Eberhart. A modified particle swarm optimizer. In \emph{Proc. IEEE International Conference on Evolutionary Computation}, p. 69--73, 1998.
+\bibitem{vandermerwe2003} D. W. van der Merwe e A. P. Engelbrecht. Data clustering using particle swarm optimization. In \emph{Proc. IEEE Congress on Evolutionary Computation}, p. 215--220, 2003.
+\bibitem{decastro2002} L. N. de Castro e F. J. Von Zuben. Learning and optimization using the clonal selection principle. \emph{IEEE Transactions on Evolutionary Computation}, 6(3):239--251, 2002.
+\bibitem{kuhn1955} H. W. Kuhn. The Hungarian method for the assignment problem. \emph{Naval Research Logistics Quarterly}, 2(1--2):83--97, 1955.
+\bibitem{lloyd1982} S. Lloyd. Least squares quantization in PCM. \emph{IEEE Transactions on Information Theory}, 28(2):129--137, 1982.
+\bibitem{arthur2007} D. Arthur e S. Vassilvitskii. k-means++: the advantages of careful seeding. In \emph{Proc. ACM-SIAM Symposium on Discrete Algorithms (SODA)}, p. 1027--1035, 2007.
+\end{thebibliography}
+
+% =====================================================================================
+\clearpage
+\appendix
+\section{Instância controlada}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{p2_blobs_k3_convergencia_boxplot.png}
+  \caption{Instância controlada \texttt{blobs\_k3}: convergência e SSE final. O PSO atinge o ótimo
+  do k-means++ em todas as execuções.}
+\end{figure}
+
+\section{Regras da árvore interpretável e importâncias da Random Forest}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{p1_arvore_regras.png}
+  \caption{Árvore de profundidade 3 ajustada no treino, sem escalonamento, para que os limiares
+  fiquem nas unidades originais. Cada nó mostra a proporção de amostras e de classes.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.6\linewidth]{p1_rf_importancias.png}
+  \caption{Importância média de impureza dos 15 atributos mais relevantes na Random Forest final.}
+\end{figure}
+
+\end{document}

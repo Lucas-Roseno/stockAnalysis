@@ -1,0 +1,41 @@
+{
+ "horizonte": 5,
+ "n_ativos": 20,
+ "tickers": [
+  "BBAS3",
+  "BBDC4",
+  "BBSE3",
+  "CMIG4",
+  "CSNA3",
+  "EQTL3",
+  "GGBR4",
+  "ITSA4",
+  "ITUB4",
+  "LREN3",
+  "MGLU3",
+  "PETR3",
+  "PETR4",
+  "RADL3",
+  "RENT3",
+  "SBSP3",
+  "UGPA3",
+  "USIM5",
+  "VALE3",
+  "WEGE3"
+ ],
+ "treino": [
+  "2013-03-15",
+  "2024-12-19",
+  58341
+ ],
+ "teste": [
+  "2025-01-02",
+  "2026-11-04",
+  9200
+ ],
+ "prop_alta_treino": 0.5119212903446976,
+ "prop_alta_teste": 0.528804347826087,
+ "folds": 5,
+ "seed": 42,
+ "max_svm": 6000
+}
