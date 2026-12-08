@@ -61,9 +61,10 @@ retorno minimizando a dispersão intracluster. Para isso implementamos do zero u
 um PSO contínuo e o CLONALG.
 
 O ponto central da Parte~1 é metodológico. Em mercados líquidos o sinal preditivo de curto prazo é
-fraco~\cite{fama1970}, então o valor do trabalho está em medir esse sinal sem enganar a si mesmo:
+fraco~\cite{fama1970}, então o valor do trabalho está em medir esse sinal com cautela:
 validação temporal com \emph{purge}, uma referência trivial e intervalos de confiança que respeitam
-a dependência entre observações. Na Parte~2, os três métodos superam o k-means++ e se diferenciam
+a dependência entre observações. Na Parte~2, as melhores soluções dos três métodos nas instâncias
+da B3 superam o k-means++; os métodos se diferenciam
 principalmente em robustez entre execuções.
 
 % =====================================================================================
@@ -77,8 +78,9 @@ quantidade e volume de cada papel em cada pregão. O professor aprovou o uso des
 uma base do UCI/Kaggle. Os anos de 2012 a 2022 vieram de uma cópia dos arquivos originais publicada
 no Kaggle sob licença CC0~\cite{kaggleb3}. Conferimos a integridade dos ZIPs, o cabeçalho oficial e o
 tamanho dos registros. Os anos de 2023 a 2026 foram baixados do site da B3: o 2023 da cópia do
-Kaggle terminava em 29/05/2023 e foi substituído. O período usado vai de 02/01/2013 a 11/11/2026
-(3\,440 pregões, sem lacunas).
+Kaggle terminava em 29/05/2023 e foi substituído. O período usado vai de 02/01/2013 a 25/11/2026
+(3\,449 pregões, sem lacunas). O ZIP anual de 2026 usado nesta versão tem seu hash registrado em
+\texttt{data/README.md}, pois um novo download pode conter pregões posteriores.
 
 A escolha se justifica por ser um dado real, público, volumoso e com estrutura temporal. Isso obriga
 a enfrentar problemas que bases tabulares independentes escondem: vazamento temporal, mudança de
@@ -97,7 +99,7 @@ $t$: log-retornos de 1, 5, 10 e 21 pregões; volatilidade de 5 e 21 pregões; RS
 médias móveis de 10, 21 e 50; amplitude do dia; volume relativo à média de 21 pregões; retorno de 1 e
 5 pregões do ``mercado'' (média igualmente ponderada das 20 ações); e retorno da ação relativo ao
 mercado. Há ainda 2 atributos categóricos: o \emph{ticker} e o dia da semana. O painel final tem
-67\,641 linhas.
+67\,821 linhas.
 
 \subsection{Análise exploratória}
 
@@ -112,9 +114,9 @@ a modelagem.
   picos são a COVID-19 (mar/2020) e o pregão de 26/10/2026, logo após o segundo turno da eleição
   presidencial, o pior dia da amostra (média das 60 ações em $-24{,}7\%$, com o Ibovespa caindo
   13,88\%).
-  \item \textbf{Classe-alvo} (Figura~\ref{fig:eda2}a). A base é balanceada no total (51,4\% de
+  \item \textbf{Classe-alvo} (Figura~\ref{fig:eda2}a). A base é balanceada no total (51,3\% de
   ``alta''), mas a proporção varia de 44,5\% (2015) a 57,2\% (2017) conforme o regime do mercado. No
-  período de teste ela é de 52,9\%.
+  período de teste ela é de 52,5\%.
   \item \textbf{Sinal fraco} (Figura~\ref{fig:eda2}b). Nenhum atributo tem $|\rho|$ de Spearman acima
   de 0,04 com o retorno futuro. Os maiores valores positivos são de \emph{momento} (\texttt{ret\_10},
   \texttt{dist\_sma\_21}, \texttt{ret\_21}) e os negativos são de volatilidade.
@@ -161,7 +163,7 @@ grade (com ou sem \texttt{StandardScaler}), o que permite medir seu efeito.
 
 \begin{itemize}
   \item \textbf{Divisão temporal, não estratificada.} O treino vai de 15/03/2013 a 19/12/2024
-  (58\,341 linhas) e o teste de 02/01/2025 a 04/11/2026 (9\,200 linhas). Uma divisão aleatória ou
+  (58\,341 linhas) e o teste de 02/01/2025 a 17/11/2026 (9\,380 linhas). Uma divisão aleatória ou
   estratificada misturaria dias vizinhos entre treino e teste. Como o alvo de $t$ usa preços até
   $t+5$, isso vazaria o futuro. Os 5 pregões imediatamente anteriores ao teste foram removidos do
   treino (\emph{purge}).
@@ -219,12 +221,12 @@ conjunto de teste (jan/2025--nov/2026, fora da amostra). Precisão, revocação 
 \cmidrule(lr){2-4}\cmidrule(l){5-9}
 Modelo & Acurácia & F1 macro & ROC-AUC & Acurácia & Precisão & Revocação & F1 & ROC-AUC \\
 \midrule
-Classe majoritária & $.502\pm.034$ & $.334\pm.015$ & $.500$ & .529 & .264 & .500 & .346 & .500 \\
-Árvore de Decisão & $.506\pm.009$ & $.505\pm.009$ & $.505\pm.009$ & .505 & .505 & .505 & .505 & .505 \\
-KNN & $.513\pm.005$ & $.509\pm.007$ & $.510\pm.008$ & .504 & .500 & .500 & .499 & .497 \\
-SVM & $.507\pm.015$ & $.498\pm.017$ & $.508\pm.021$ & .500 & .496 & .496 & .495 & .499 \\
-Random Forest & $.513\pm.013$ & $.506\pm.017$ & $.515\pm.019$ & .518 & .515 & .515 & \textbf{.514} & \textbf{.521} \\
-AdaBoost & $.502\pm.007$ & $.499\pm.009$ & $.508\pm.015$ & \textbf{.529} & .518 & .512 & .470 & .517 \\
+Classe majoritária & $.502\pm.034$ & $.334\pm.015$ & $.500$ & .525 & .263 & .500 & .344 & .500 \\
+Árvore de Decisão & $.506\pm.009$ & $.505\pm.009$ & $.505\pm.009$ & .504 & .504 & .504 & .503 & .504 \\
+KNN & $.513\pm.005$ & $.509\pm.007$ & $.510\pm.008$ & .505 & .502 & .501 & .501 & .499 \\
+SVM & $.507\pm.015$ & $.498\pm.017$ & $.508\pm.021$ & .502 & .498 & .498 & .497 & .502 \\
+Random Forest & $.513\pm.013$ & $.506\pm.017$ & $.515\pm.019$ & .519 & .516 & .516 & \textbf{.515} & \textbf{.522} \\
+AdaBoost & $.502\pm.007$ & $.499\pm.009$ & $.508\pm.015$ & \textbf{.526} & .517 & .511 & .468 & .518 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -240,23 +242,24 @@ linhas, em pontos percentuais.}
 \toprule
 Modelo & F1 macro & Acurácia & $P(\text{acurácia} > \text{referência})$ & Excesso de retorno (p.p.) \\
 \midrule
-Classe majoritária & 0,324 -- 0,366 & 0,478 -- 0,577 & --- & 0 \\
-Árvore de Decisão & 0,492 -- 0,517 & 0,493 -- 0,517 & 0,21 & $+0{,}048$ -- $+0{,}307$ \\
-KNN & 0,487 -- 0,511 & 0,491 -- 0,516 & 0,17 & $-0{,}143$ -- $+0{,}115$ \\
-SVM & 0,478 -- 0,512 & 0,482 -- 0,518 & 0,15 & $-0{,}363$ -- $+0{,}078$ \\
-Random Forest & 0,493 -- 0,533 & 0,499 -- 0,537 & 0,37 & $-0{,}156$ -- $+0{,}324$ \\
-AdaBoost & 0,441 -- 0,499 & 0,494 -- 0,563 & 0,53 & $-0{,}078$ -- $+0{,}234$ \\
+Classe majoritária & 0,321 -- 0,364 & 0,473 -- 0,571 & --- & 0 \\
+Árvore de Decisão & 0,490 -- 0,515 & 0,491 -- 0,516 & 0,21 & $-0{,}002$ -- $+0{,}300$ \\
+KNN & 0,488 -- 0,512 & 0,492 -- 0,516 & 0,20 & $-0{,}141$ -- $+0{,}119$ \\
+SVM & 0,480 -- 0,514 & 0,485 -- 0,519 & 0,19 & $-0{,}332$ -- $+0{,}120$ \\
+Random Forest & 0,496 -- 0,533 & 0,500 -- 0,537 & 0,41 & $-0{,}156$ -- $+0{,}317$ \\
+AdaBoost & 0,441 -- 0,497 & 0,492 -- 0,559 & 0,53 & $-0{,}075$ -- $+0{,}229$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 A Tabela~\ref{tab:p1} mostra que todos os modelos ficam perto de 0,50 em F1 macro, tanto na
 validação cruzada quanto no teste. A diferença entre as duas medidas é pequena, o que indica que o
-protocolo não tem vazamento: com vazamento, a validação cruzada pareceria muito melhor que o teste.
+protocolo temporal não mostra um salto artificial da validação para o teste; isso, sozinho,
+não demonstra ausência de todo viés.
 A Tabela~\ref{tab:boot} quantifica a incerteza. Como as linhas de um mesmo dia são correlacionadas
 (correlação média de 0,39 entre as ações) e os alvos de 5 pregões se sobrepõem, a amostra efetiva é
-muito menor que 9\,200. Por isso usamos \emph{bootstrap} em blocos~\cite{kunsch1989}. Nenhum modelo
-supera a referência em acurácia com segurança: a probabilidade de ficar acima dela vai de 0,15 a
+muito menor que 9\,380. Por isso usamos \emph{bootstrap} em blocos~\cite{kunsch1989}. Nenhum modelo
+supera a referência em acurácia com segurança: a probabilidade de ficar acima dela vai de 0,19 a
 0,53.
 
 \begin{figure}[t]
@@ -294,15 +297,15 @@ e tendência (de 0,06 a 0,07 cada).
 \subsection{Discussão}
 
 \textbf{(a) Melhor modelo e métrica.} Pelo critério de seleção (F1 macro na validação cruzada), o
-melhor é o KNN (0,509). No teste, o melhor em F1 macro e ROC-AUC é a Random Forest (0,514 e 0,521).
-O AdaBoost tem a maior acurácia de teste (0,529), mas ela é igual à da referência ``sempre alta'' e
+melhor é o KNN (0,509). No teste, o melhor em F1 macro e ROC-AUC é a Random Forest (0,515 e 0,522).
+O AdaBoost tem a maior acurácia de teste (0,526), mas ela é praticamente igual à da referência ``sempre alta'' (0,525) e
 vem de prever ``alta'' em 80\% dos casos (Figura~\ref{fig:cm}). Seu F1 macro é o pior entre os
-modelos (0,470). É um exemplo concreto de como a acurácia isolada engana mesmo com classes quase
+modelos (0,468). É um exemplo concreto de como a acurácia isolada engana mesmo com classes quase
 balanceadas: basta o modelo seguir a classe que predomina no período. Ainda assim, os intervalos da
 Tabela~\ref{tab:boot} se sobrepõem, então não há um vencedor estatisticamente claro.
 
 \textbf{(b) Ensembles versus árvore individual.} A Random Forest superou a árvore no teste em F1
-macro (0,514 contra 0,505) e em ROC-AUC (0,521 contra 0,505), e na validação cruzada foi melhor em
+macro (0,515 contra 0,503) e em ROC-AUC (0,522 contra 0,504), e na validação cruzada foi melhor em
 ROC-AUC. O \emph{bagging} ajuda aqui porque a melhor árvore individual é profunda (sem limite de
 profundidade, folhas de 1 exemplo), ou seja, de alta variância. Na Random Forest, árvores profundas
 com \texttt{min\_samples\_leaf}=50 foram as melhores, e passar de 100 para 300 árvores quase não
@@ -320,13 +323,13 @@ RSI, que por acaso é um atributo de momento; isso funciona como uma seleção i
 e não como uma vantagem geral. Valores maiores de $k$ (51, 151) foram melhores que 5 ou 15, como se
 espera quando há muito ruído.
 
-\textbf{(d) Limitações.} (i) \emph{Viés de sobrevivência}: só entram ações negociadas em quase todo o
-período. (ii) Dividendos e bonificações pequenas não são ajustados, e o limiar de eventos é
-heurístico. (iii) O teste cobre um único regime de 23 meses, que inclui um choque político extremo.
-(iv) O SVM foi treinado em subamostras. (v) Não incluímos custos de transação: mesmo o excesso de
-retorno positivo da árvore ($+0{,}05$ a $+0{,}31$ p.p.\ em 5 dias) provavelmente seria consumido por
-corretagem e \emph{spread}, e é o único entre cinco comparações, o que pede cautela com comparações
-múltiplas.
+\textbf{(d) Limitações.} (i) \emph{Viés de sobrevivência e seleção retrospectiva}: só entram ações
+negociadas em quase todo o período, e a liquidez é calculada até 2026, não com informação disponível
+em 2013. (ii) Dividendos e bonificações pequenas não são ajustados, e o limiar de eventos é
+heurístico. (iii) O teste cobre um único regime de quase 23 meses, que inclui um choque político extremo.
+(iv) O SVM foi treinado em subamostras. (v) Não incluímos custos de transação: os intervalos do
+excesso de retorno dos modelos incluem zero, e quaisquer ganhos poderiam ser consumidos por
+corretagem e \emph{spread}.
 
 % =====================================================================================
 \section{Parte 2 --- Problema 38: clustering guiado por metaheurísticas}
@@ -523,8 +526,9 @@ fluxo estrangeiro), o alvo relativo ao mercado (que remove o efeito de regime), 
 teste (\emph{walk-forward}) e a inclusão de custos de transação.
 
 Na Parte~2, a representação por centroides e o reparo comum deram uma formulação limpa e
-verificável. Tratar a simetria de rótulos foi essencial para o AG e o PSO. Os três métodos superaram
-o k-means++. O CLONALG foi o mais robusto e o mais barato; o AG convergiu mais rápido; o PSO sofreu
+verificável. Tratar a simetria de rótulos foi essencial para o AG e o PSO. Os três métodos alcançaram
+em pelo menos uma execução SSE menor que o k-means++ nas instâncias da B3. O CLONALG foi o mais
+robusto e o mais barato; o AG convergiu mais rápido; o PSO sofreu
 com convergência prematura. Como melhorias, sugerimos um enxame com topologia local ou reinícios
 para o PSO, um refinamento local (um passo de Lloyd) como mutação, e a escolha de $k$ por um índice
 de validação, como silhueta ou Davies--Bouldin.

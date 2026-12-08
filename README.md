@@ -1,6 +1,6 @@
 # Trabalho 2 — Aprendizado de Máquina e Computação Natural (IA 2026/2, CEFET-MG Divinópolis)
 
-**Membros:** Deivy Rossi Teixeira de Melo · Lucas Roseno Medeiros Araújo · **Professor:** Tiago Alves de Oliveira · **Entrega:** 03/12/2026 (tag `v1.0-submissao`)
+**Membros:** Deivy Rossi Teixeira de Melo · Lucas Roseno Medeiros Araújo · **Professor:** Tiago Alves de Oliveira · **Prazo do enunciado:** 03/12/2026 · **Versão:** `v1.0-submissao`
 
 | Parte | Tema |
 |---|---|
@@ -15,9 +15,9 @@
 ## Instalação
 
 ```bash
-python -m venv .venv
-.venv\Scripts\activate            # Windows  (Linux/macOS: source .venv/bin/activate)
-pip install -r requirements.txt
+python3 -m venv .venv
+source .venv/bin/activate           # Ubuntu/Linux/macOS
+python -m pip install -r requirements.txt
 ```
 
 ## Dados
@@ -28,6 +28,10 @@ python -m src.data.build_dataset --inicio 2013 --fim 2026 --n-ativos 60
 ```
 
 Detalhes, layout e limitações: [`data/README.md`](data/README.md).
+Os resultados desta versão usam os ZIPs de 2013 a 2026, com o arquivo de 2026
+atualizado até **25/11/2026** (3.449 pregões, 206.540 linhas para 60 ações).
+Como o COTAHIST anual de 2026 é atualizado ao longo do ano, um novo download pode
+produzir números diferentes; o hash do ZIP usado está em `data/README.md`.
 Para testar sem internet: `python -m src.data.make_synthetic` e depois
 `python -m src.data.build_dataset --raw data/raw_sintetico --inicio 2018 --fim 2025 --n-ativos 40`.
 
@@ -46,7 +50,7 @@ python -m src.supervised.eda_figures     # figuras da EDA usadas no relatório
 volatilidade 5/21, RSI-14, distância às médias móveis 10/21/50, amplitude do dia, volume relativo,
 retorno do "mercado" (média das ações) em 1/5 dias, retorno relativo ao mercado, `ticker` e dia da semana (one-hot).
 
-**Protocolo sem vazamento** (`src/supervised/preprocess.py`):
+**Protocolo temporal de validação** (`src/supervised/preprocess.py`):
 * split **temporal**: treino de 2013 a 2024, teste de jan/2025 a nov/2026 (fora da amostra). Os últimos 5 pregões antes do teste são
   descartados (*purge*), porque o alvo deles depende de preços que já estão no período de teste;
 * validação cruzada `PurgedTimeSeriesSplit`: 5 folds de janela expansiva sobre as **datas**,
@@ -54,6 +58,10 @@ retorno do "mercado" (média das ações) em 1/5 dias, retorno relativo ao merca
   em série temporal: isso vazaria informação do futuro;
 * imputação, padronização e one-hot dentro de `Pipeline`/`ColumnTransformer`;
 * `GridSearchCV` só no treino, com seleção por F1 macro. O teste é usado uma única vez.
+
+Na versão entregue, o teste vai de **02/01/2025 a 17/11/2026** (9.380 linhas;
+os cinco últimos pregões da base ainda não têm alvo de cinco pregões futuros).
+Os resultados do teste são apresentados em `results/tables/parte1_resumo.md` e no relatório.
 
 | Modelo | Hiperparâmetros investigados |
 |---|---|
